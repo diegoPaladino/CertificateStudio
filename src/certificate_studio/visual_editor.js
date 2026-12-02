@@ -43,6 +43,16 @@ export default function(component) {
       const [x,y,width,height]=hit.box;
       make('rect',{x,y,width,height:Math.max(height,1),fill:'transparent','data-element':hit.key},node);
     }
+    if(group.image) {
+      const [x,y,width,height]=group.box;
+      make('image',{x,y,width,height,href:group.image,'data-element':group.key},node);
+    }
+    if(group.placeholder) {
+      const [x,y,width,height]=group.box;
+      make('rect',{x,y,width,height,fill:'#edf2f7',stroke:'#64748b','stroke-width':.3,'stroke-dasharray':'2 1','data-element':group.key},node);
+      const label=make('text',{x:x+width/2,y:y+height/2,'text-anchor':'middle','font-size':3,fill:'#475569','data-element':group.key},node);
+      label.textContent=group.placeholder;
+    }
     if(group.rule) {
       const [x,y,w]=group.rule;
       make('line',{x1:x,y1:y,x2:x+w,y2:y,stroke:group.lines[0].color,'stroke-width':25.4/72*.5,'data-element':group.key},node);
@@ -61,6 +71,11 @@ export default function(component) {
       e.preventDefault();
       selected=e.target.closest('[data-element]')?.dataset.element||group.key;
       highlight();
+      if(group.locked) {
+        svg.focus();
+        setTriggerValue('edit',{selected,revision:data.revision});
+        return;
+      }
       drag={group,node,start:point(e),dx:0,dy:0,pointer:e.pointerId};
       svg.setPointerCapture(e.pointerId);
       svg.focus();
@@ -91,6 +106,16 @@ export default function(component) {
     if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
   };
   svg.onkeydown=e=>{
+    if(e.target.matches('input,textarea,select,[contenteditable="true"]'))return;
+    const mod=e.ctrlKey||e.metaKey;
+    const key=e.key.toLowerCase();
+    const action=mod&&key==='z'?(e.shiftKey?'redo':'undo'):
+      mod&&key==='y'?'redo':mod&&key==='s'?'save':e.key==='Delete'?'delete':null;
+    if(action) {
+      e.preventDefault();
+      setTriggerValue('edit',{selected,action,revision:data.revision});
+      return;
+    }
     const steps={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     if(!steps[e.key]||!selected)return;
     e.preventDefault();

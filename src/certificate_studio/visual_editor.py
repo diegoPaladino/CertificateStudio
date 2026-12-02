@@ -14,6 +14,7 @@ from .core.adaptive import boxes, page_image
 from .core.layout import mm_to_pt
 from .core.typography import fit_font_size
 from .models import Template
+from .composition import decorative_image, layer_keys, delete_asset
 
 PT_MM = 25.4/72
 FAMILIES = {'Helvetica': 'Arial, sans-serif', 'Times': '"Times New Roman", serif',
@@ -34,6 +35,9 @@ def locate(config, key):
         if key == name:
             field = config['fields'][index]
             return field, field['role_style'] if role else field, role
+    for layer in [*config.get('photo_layers', []), *config.get('decorative_layers', [])]:
+        if layer['key'] == key:
+            return layer, layer, False
     raise ValueError('Unknown editor element')
 
 
@@ -48,11 +52,16 @@ def move_element(config, data, key, dx, dy, directory):
         raise ValueError('Invalid editor movement')
     result = deepcopy(config)
     field, _, _ = locate(result, key)
+    if field.get('locked'):
+        raise ValueError('Object is locked')
     field['x_mm'] += dx
     field['y_mm'] += dy
     if 'role_style' in field:
         field['role_style']['x_mm'] += dx
         field['role_style']['y_mm'] += dy
+    if field.get('kind') or field.get('asset'):
+        Template.from_config(result, directory)
+        return result
     for _, (x, y, w, h), _ in boxes({**result, 'fields': [field]}, data):
         if x < -.0001 or y < -.0001 or x+w > 297.0001 or y+h > 210.0001:
             raise ValueError('Movimento excede os limites da página.')
@@ -69,6 +78,10 @@ def apply_event(config, data, event, expected_revision, directory):
         raise ValueError('Evento desatualizado; repita a seleção ou o movimento.')
     key = event.get('selected')
     locate(config, key)
+    if event.get('action') == 'delete':
+        result = deepcopy(config)
+        delete_asset(result, key)
+        return result, config['fields'][0]['key']
     dx, dy = event.get('dx', 0), event.get('dy', 0)
     return move_element(config, data, key, dx, dy, directory) if dx or dy else deepcopy(config), key
 
@@ -134,7 +147,24 @@ def build_scene(config, data, background, identity, selected, directory):
             else:
                 raise ValueError('Convert signatures with editable_layout before editing')
         groups.append(group)
-    return {'groups': groups, 'fonts': fonts, 'background': background_uri(background, config.get('background_fit', 'contain')),
+    photos = []
+    for layer in sorted(config.get('photo_layers', []), key=lambda item:item.get('order',0)):
+        box = [layer[k] for k in ('x_mm','y_mm','width_mm','height_mm')]
+        path = data.get('_photos', {}).get(layer['key'])
+        uri = 'data:image/png;base64,'+b64encode(Path(path).read_bytes()).decode('ascii') if path else ''
+        photos.append({'key':layer['key'], 'box':box, 'hits':[{'key':layer['key'],'box':box}], 'lines':[], 'image':uri,
+                       'placeholder': {'portrait':'Homenageado', 'faculty':'Professora titular', 'gallery':'Galeria coletiva'}[layer['kind']] if not uri else ''})
+    decorations = []
+    for item in config.get('decorative_layers', []):
+        image = decorative_image(directory.parent, item)
+        buf = BytesIO()
+        image.save(buf, format='PNG')
+        box = [item[k] for k in ('x_mm','y_mm','width_mm','height_mm')]
+        decorations.append(dict(key=item['key'], box=box, hits=[dict(key=item['key'], box=box)],
+                                lines=[], image='data:image/png;base64,'+b64encode(buf.getvalue()).decode('ascii'),
+                                locked=item.get('locked',False)))
+    mapping = {g['key']:g for g in photos+groups+decorations}
+    return {'groups': [mapping[k] for k in layer_keys(config)], 'fonts': fonts, 'background': background_uri(background, config.get('background_fit', 'contain')),
             'selected': selected, 'revision': scene_revision(config, data, identity), 'safe': config['safe_area_mm']}
 
 

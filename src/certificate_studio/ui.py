@@ -4,6 +4,8 @@ import json
 
 import streamlit as st
 
+from certificate_studio import photo_panels, composition_panels
+from certificate_studio.history import History
 from certificate_studio.backgrounds import background_id
 from certificate_studio.core.adaptive import analyze, occupancy_preview
 from certificate_studio.editor import ROOT, editable_layout, generate_preview
@@ -14,7 +16,26 @@ from certificate_studio.ui_panels import (
     MODULES, adaptation_panel, background_panel, diagnostic_panel, element_panel,
     show_diagnostic_details, templates_panel,
 )
-from certificate_studio.visual_editor import apply_event, build_scene, component, scene_revision
+from certificate_studio.visual_editor import apply_event, build_scene, component, locate, scene_revision
+
+
+def history_action(action):
+    state = st.session_state
+    try:
+        if action == 'save':
+            state.workspace.save_current()
+        else:
+            state.layout, state.photo_adjustments = state.history.restore(
+                state.workspace.active, -1 if action == 'undo' else 1)
+            state.workspace.layout = state.layout
+            state.revision += 1
+            try:
+                locate(state.layout, state.selected)
+            except ValueError:
+                state.selected = state.layout['fields'][0]['key']
+        state.editor_error = ''
+    except ValueError as exc:
+        state.editor_error = str(exc)
 
 
 def handle_visual_event():
@@ -24,14 +45,24 @@ def handle_visual_event():
     if event is None:
         return
     try:
+        if state.get('history') is None:
+            state.history = History()
+            state.history.record(state.workspace.active, state.layout, state.get('photo_adjustments', {}))
         revision = scene_revision(state.layout, state.data, state.workspace.active)
+        if event.get('revision') != revision:
+            raise ValueError('Stale event')
+        if event.get('action') in ('undo','redo','save'):
+            history_action(event['action'])
+            return
         updated, selected = apply_event(state.layout, state.data, event, revision, ROOT / 'templates')
         state.layout, state.selected = updated, selected
         state.workspace.layout = updated
+        state.history.record(state.workspace.active, updated, state.get('photo_adjustments', {}))
         state.workspace.notice = ''
         state.workspace.notices.pop(state.workspace.active, None)
-        if state.module not in ('Tipografia', 'Diagramação', 'Assinaturas'):
-            state.module = 'Assinaturas' if selected.startswith(('signer_', 'role_')) else 'Diagramação'
+        field, _, _ = locate(updated, selected)
+        state.module = ('Ornamentos' if field.get('asset') else 'Fotografias e efeitos' if field.get('kind') else
+                        'Assinaturas' if field['type'] == 'signature' else 'Diagramação')
         state.revision += 1
         state.editor_error = ''
     except (ValueError, KeyError, TypeError):
@@ -51,8 +82,16 @@ def main():
         state.background, state.background_name = None, 'Sem background'
         state.show_map, state.editor_error = False, ''
         state.logger = DiagnosticLogger(ROOT)
+    # Keep the selection when a module hides its selectbox (widget cleanup).
+    state.selected = state.selected
+    if state.get('honoree'):
+        state.honoree = state.honoree
+    photo_panels.initialize(ROOT, state)
+    if 'history' not in state:
+        state.history = History()
+    state.history.record(state.workspace.active, state.layout, state.photo_adjustments)
     with st.sidebar:
-        st.radio('Módulo', MODULES, key='module')
+        st.radio('Módulo', [*MODULES, *photo_panels.MODULES, *composition_panels.MODULES], key='module')
         if state.module == 'Background':
             try:
                 background, name = background_panel(ROOT, state)
@@ -67,9 +106,16 @@ def main():
                 state.background, state.background_name = background, name
             except Exception:
                 st.error('Não foi possível carregar ou importar o background. Verifique o arquivo e as permissões locais.')
+        state.history.record(state.workspace.active, state.layout, state.photo_adjustments)
         config, data = deepcopy(state.layout), deepcopy(state.data)
+        previous_effects = deepcopy(state.photo_adjustments)
+        photo_panels.composition_panel(ROOT, state, config, data)
         try:
-            if state.module == 'Background':
+            if state.module in photo_panels.MODULES:
+                photo_panels.panel(ROOT, state, config, data)
+            elif state.module in composition_panels.MODULES:
+                composition_panels.panel(ROOT, state, config)
+            elif state.module == 'Background':
                 config['background_fit'] = st.selectbox('Preenchimento', ['contain', 'cover'],
                     index=['contain', 'cover'].index(config.get('background_fit', 'contain')), key=f'fit_{state.revision}')
             elif state.module in ('Tipografia', 'Diagramação', 'Assinaturas'):
@@ -82,11 +128,24 @@ def main():
                 diagnostic_panel(config, state)
         except Exception as exc:
             st.error(f'Não foi possível aplicar: {exc}')
+        try:
+            if state.module in [*photo_panels.MODULES, *composition_panels.MODULES] or config.get('composition') != state.layout.get('composition'):
+                Template.from_config(config, ROOT/'templates')
+        except (ValueError, TypeError, KeyError) as exc:
+            st.error(f'Alteração rejeitada: {exc}')
+            config = deepcopy(state.layout)
+            state.photo_adjustments = previous_effects
         if layout_digest(config) != layout_digest(state.layout) or data != state.data:
             state.workspace.notice = ''
             state.workspace.notices.pop(state.workspace.active, None)
+        try:
+            photo_panels.refresh_photos(ROOT, state, config, data)
+        except (ValueError, OSError, TypeError) as exc:
+            data.pop('_photos', None)
+            st.warning(f'Fotografias pendentes: {exc}')
         state.layout, state.data = config, data
         state.workspace.layout = config
+        state.history.record(state.workspace.active, config, state.photo_adjustments)
         st.caption(f'Background: {state.background_name}')
         st.caption(state.workspace.origins[state.workspace.active])
         dirty_count = sum(state.workspace.saved.get(k) != layout_digest(v)
@@ -94,10 +153,20 @@ def main():
         st.caption('Alterações não salvas' if state.workspace.dirty else 'Diagramação sem alterações pendentes')
         if dirty_count:
             st.caption(f'{dirty_count} background(s) com diagramação não salva.')
+    if state.pop('composition_refresh', False):
+        state.revision += 1
+        st.rerun()
     if state.workspace.notice:
         st.info(state.workspace.notice)
     if state.editor_error:
         st.warning(state.editor_error)
+    undo, redo, save = st.columns(3)
+    undo.button('Desfazer', disabled=not state.history.available(state.workspace.active,-1),
+                on_click=history_action, args=('undo',))
+    redo.button('Refazer', disabled=not state.history.available(state.workspace.active,1),
+                on_click=history_action, args=('redo',))
+    save.button('Salvar diagramação', key='editor_save_layout',
+                disabled=state.workspace.active == 'none', on_click=history_action, args=('save',))
     try:
         issues = collect_issues(config, data, state.background)
         if state.workspace.notice:
@@ -128,7 +197,13 @@ def main():
         signature = scene_revision(config, data, state.workspace.active)
         if st.button('Atualizar prévia', type='primary'):
             try:
-                state.preview = generate_preview(config, data, state.background)
+                export_data = deepcopy(data)
+                if config.get('photo_layers'):
+                    student = photo_panels.selected_student(state)
+                    if student is None:
+                        raise ValueError('Selecione o homenageado e confirme o cadastro e as fotografias.')
+                    export_data['_photos'] = photo_panels.photo_data(ROOT, state.roster, student, config, state.photo_adjustments)
+                state.preview = generate_preview(config, export_data, state.background)
                 state.preview_signature = signature
             except Exception as exc:
                 st.error(f'Não foi possível gerar: {exc}')

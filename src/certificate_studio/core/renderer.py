@@ -78,6 +78,23 @@ def render(template: Template, data: dict, output: Path, background: Path | None
         if bottom > mm_to_pt(sy+sh):
             raise ValueError(f'Field exceeds safe area vertically: {f["key"]}')
         prepared.append((f,values,size,leading))
+    photo_assets = []
+    if c.get('photo_layers'):
+        from ..ornamental import overlaps
+        from .adaptive import boxes
+        text_boxes = [box for _, box, _ in boxes(c, data)]
+        for layer in sorted(c['photo_layers'], key=lambda item: item.get('order', 0)):
+            rect = tuple(layer[k] for k in ('x_mm','y_mm','width_mm','height_mm'))
+            if any(overlaps(rect, box) for box in text_boxes):
+                raise ValueError('Photo region overlaps text or signature')
+            path = data.get('_photos', {}).get(layer['key'])
+            if not path:
+                raise ValueError('Missing photograph region: '+layer['key'])
+            with Image.open(path) as raw:
+                photo_assets.append((layer, raw.convert('RGBA')))
+    from ..composition import decorative_image, layer_keys
+    decorative_assets = [(item, decorative_image(template.directory.parent, item))
+                         for item in c.get('decorative_layers', [])]
     art=None
     if background:
         with Image.open(background) as raw:
@@ -101,7 +118,20 @@ def render(template: Template, data: dict, output: Path, background: Path | None
             clip=canvas.beginPath(); clip.rect(0,0,pw,ph); canvas.clipPath(clip,stroke=0)
             canvas.drawImage(ImageReader(art),*rect,mask='auto')
             canvas.restoreState()
-        for f,values,size,leading in prepared:
+        order = layer_keys(c)
+        parents = {f.get('role_key'):f['key'] for f in c['fields'] if 'role_style' in f}
+        operations = [(layer['key'], 'image', (layer, image)) for layer,image in photo_assets+decorative_assets]
+        operations += [(parents.get(f['key'], f['key']), 'text', (f,values,size,leading))
+                       for f,values,size,leading in prepared]
+        for _, kind, payload in sorted(operations, key=lambda op:order.index(op[0])):
+            if kind == 'image':
+                layer, image = payload
+                canvas.drawImage(ImageReader(image), mm_to_pt(layer['x_mm']),
+                                 ph-mm_to_pt(layer['y_mm']+layer['height_mm']),
+                                 mm_to_pt(layer['width_mm']), mm_to_pt(layer['height_mm']),
+                                 mask='auto', preserveAspectRatio=True, anchor='c')
+                continue
+            f,values,size,leading = payload
             x=mm_to_pt(f['x_mm']); top=mm_to_pt(f['y_mm']); width=mm_to_pt(f['width_mm'])
             align=f.get('align','center')
             anchor=x+({'left':0,'center':width/2,'right':width}[align])

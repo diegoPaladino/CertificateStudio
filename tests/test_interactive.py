@@ -179,6 +179,66 @@ def test_visual_callback_synchronizes_selection_and_sidebar(app_root, content):
         assert state.editor_error and state.layout == before
 
 
+@pytest.mark.parametrize('initial_module', ['Assinaturas', 'Tipografia', 'Diagramação', 'Background'])
+def test_global_selection_properties_drag_and_persistence(app_root, initial_module):
+    """Exercise real sidebar reruns; inject only the browser's release event."""
+    from certificate_studio.visual_editor import element_options, locate
+    source = '''
+import streamlit as st
+from certificate_studio.ui import main, handle_visual_event
+def release():
+    st.session_state.visual_editor = {'edit': st.session_state.pending_release}
+    handle_visual_event()
+st.button('Synthetic pointer release', on_click=release)
+main()
+'''
+    paths = import_backgrounds(app_root, [('Fixture.png', artwork())])
+    with patch('certificate_studio.ui.ROOT', app_root), \
+         patch('certificate_studio.ui.component', return_value=lambda **kwargs: None), \
+         patch('certificate_studio.ui.generate_preview') as render:
+        app = AppTest.from_string(source, default_timeout=30).run()
+        next(s for s in app.selectbox if s.label == 'Biblioteca de backgrounds').select(paths[0]).run()
+        switch(app, initial_module)
+        for key in ['signer_1', 'recipient', 'institution', 'title', 'signer_1']:
+            state = app.session_state
+            before = deepcopy(state['layout'])
+            state['pending_release'] = {
+                'selected': key, 'dx': 0, 'dy': 0,
+                'revision': scene_revision(before, state['data'], state['workspace'].active),
+            }
+            next(b for b in app.button if b.label == 'Synthetic pointer release').click().run()
+            assert not app.exception and not app.error
+            assert state['selected'] == key
+            assert state['module'] == ('Assinaturas' if key.startswith('signer_') else 'Diagramação')
+            assert next(s for s in app.selectbox if s.label == 'Elemento textual').value == key
+            style = locate(before, key)[1]
+            assert next(n for n in app.number_input if n.label == 'X (mm)').value == style['x_mm']
+            for element, _, _ in element_options(before):
+                old_style = locate(before, element)[1]
+                new_style = locate(state['layout'], element)[1]
+                assert (new_style['x_mm'], new_style['y_mm']) == (old_style['x_mm'], old_style['y_mm'])
+        # Manual coordinates remain authoritative, then a drag consolidates once.
+        next(n for n in app.number_input if n.label == 'X (mm)').set_value(31.).run()
+        state = app.session_state
+        before = deepcopy(state['layout'])
+        state['pending_release'] = {
+            'selected': 'signer_1', 'dx': 1, 'dy': -1,
+            'revision': scene_revision(before, state['data'], state['workspace'].active),
+        }
+        next(b for b in app.button if b.label == 'Synthetic pointer release').click().run()
+        assert not app.exception and not app.error
+        assert locate(state['layout'], 'signer_1')[1]['x_mm'] == 32.
+        assert locate(state['layout'], 'signer_1')[1]['y_mm'] == locate(before, 'signer_1')[1]['y_mm']-1
+        moved = deepcopy(state['layout'])
+        switch(app, 'Templates')
+        next(b for b in app.button if b.label == 'Salvar diagramação').click().run()
+        assert state['selected'] == 'signer_1'
+        assert state['workspace'].store.load(state['workspace'].active) == moved
+        switch(app, 'Assinaturas')
+        assert state['selected'] == 'signer_1' and state['layout'] == moved
+        assert render.call_count == 0
+
+
 def test_grouped_diagnostics_thresholds_and_log_dedup(app_root, content):
     config, data = content
     config['fields'][0]['color'] = '#888888'  # ~3.54:1, insufficient for small text

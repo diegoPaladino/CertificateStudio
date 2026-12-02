@@ -44,7 +44,7 @@ class Template:
                     raise ValueError('role_style requires a signature and a text style object')
                 role = {**f['role_style'], 'type': 'text', 'key': f.get('role_key')}
                 role.pop('role_style', None)
-                cls.from_config({**c, 'fields': [role]}, directory)
+                cls.from_config({**c, 'fields': [role], 'layer_order': [], 'decorative_layers': []}, directory)
             for key in ('x_mm','y_mm','width_mm','font_size'):
                 number(f.get(key), key, key in ('width_mm','font_size'))
             minimum = number(f.get('min_font_size',f['font_size']), 'min_font_size', True)
@@ -65,4 +65,8 @@ class Template:
             fx,fy,fw=f['x_mm'],f['y_mm'],f['width_mm']
             if fx < x or fy < y or fx+fw > x+w or fy > y+h:
                 raise ValueError('Field lies outside safe area')
+        from .ornamental import validate_layers
+        validate_layers(c)
+        from .composition import validate_composition
+        validate_composition(c)
         return cls(c, Path(directory))

@@ -12,11 +12,19 @@ from .models import Template
 STYLE_KEYS = {'x_mm', 'y_mm', 'width_mm', 'font', 'font_size', 'min_font_size',
               'align', 'color', 'leading'}
 FIELD_KEYS = STYLE_KEYS | {'type', 'key', 'role_key', 'role_size'}
-TOP_KEYS = {'version', 'page_mm', 'safe_area_mm', 'background_fit', 'fonts'}
+TOP_KEYS = {'version', 'page_mm', 'safe_area_mm', 'background_fit', 'fonts', 'composition', 'layer_order'}
 
 
 def diagram_only(config):
     result = {k: deepcopy(v) for k, v in config.items() if k in TOP_KEYS}
+    if 'decorative_layers' in config:
+        from .composition import DECORATIVE_KEYS
+        result['decorative_layers'] = [{k:deepcopy(v) for k,v in item.items() if k in DECORATIVE_KEYS}
+                                       for item in config['decorative_layers']]
+    if 'photo_layers' in config:
+        from .ornamental import LAYER_KEYS
+        result['photo_layers'] = [{k: deepcopy(v) for k, v in layer.items() if k in LAYER_KEYS}
+                                  for layer in config['photo_layers']]
     result['fields'] = []
     for field in config['fields']:
         clean = {k: deepcopy(v) for k, v in field.items() if k in FIELD_KEYS}

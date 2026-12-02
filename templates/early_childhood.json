@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "page_mm": [
+    297,
+    210
+  ],
+  "safe_area_mm": [
+    20,
+    18,
+    257,
+    180
+  ],
+  "background_fit": "contain",
+  "fonts": {},
+  "fields": [
+    {
+      "type": "text",
+      "key": "institution",
+      "x_mm": 26.0,
+      "y_mm": 24,
+      "width_mm": 245,
+      "font": "Helvetica",
+      "font_size": 16,
+      "min_font_size": 16,
+      "align": "center",
+      "color": "#18394B"
+    },
+    {
+      "type": "text",
+      "key": "title",
+      "x_mm": 26.0,
+      "y_mm": 40,
+      "width_mm": 245,
+      "font": "Times-Bold",
+      "font_size": 29,
+      "min_font_size": 29,
+      "align": "center",
+      "color": "#99702E"
+    },
+    {
+      "type": "text",
+      "key": "subtitle",
+      "x_mm": 26.0,
+      "y_mm": 57,
+      "width_mm": 245,
+      "font": "Helvetica",
+      "font_size": 12,
+      "min_font_size": 12,
+      "align": "center",
+      "color": "#18394B"
+    },
+    {
+      "type": "text",
+      "key": "introduction",
+      "x_mm": 26.0,
+      "y_mm": 79,
+      "width_mm": 245,
+      "font": "Times-Roman",
+      "font_size": 14,
+      "min_font_size": 14,
+      "align": "center",
+      "color": "#18394B"
+    },
+    {
+      "type": "text",
+      "key": "recipient",
+      "x_mm": 26.0,
+      "y_mm": 95,
+      "width_mm": 245,
+      "font": "Times-Bold",
+      "font_size": 35,
+      "min_font_size": 20,
+      "align": "center",
+      "color": "#176A70"
+    },
+    {
+      "type": "text",
+      "key": "recognition",
+      "x_mm": 26.0,
+      "y_mm": 117,
+      "width_mm": 245,
+      "font": "Times-Roman",
+      "font_size": 15,
+      "min_font_size": 15,
+      "align": "center",
+      "color": "#18394B"
+    },
+    {
+      "type": "text",
+      "key": "place_date",
+      "x_mm": 26.0,
+      "y_mm": 143,
+      "width_mm": 245,
+      "font": "Times-Roman",
+      "font_size": 12,
+      "min_font_size": 12,
+      "align": "center",
+      "color": "#18394B"
+    },
+    {
+      "type": "signature",
+      "key": "signer_1",
+      "role_key": "role_1",
+      "x_mm": 26,
+      "y_mm": 175,
+      "width_mm": 75,
+      "font": "Helvetica",
+      "font_size": 10,
+      "min_font_size": 8,
+      "role_size": 8,
+      "align": "center"
+    },
+    {
+      "type": "signature",
+      "key": "signer_2",
+      "role_key": "role_2",
+      "x_mm": 111,
+      "y_mm": 175,
+      "width_mm": 75,
+      "font": "Helvetica",
+      "font_size": 10,
+      "min_font_size": 8,
+      "role_size": 8,
+      "align": "center"
+    },
+    {
+      "type": "signature",
+      "key": "signer_3",
+      "role_key": "role_3",
+      "x_mm": 196,
+      "y_mm": 175,
+      "width_mm": 75,
+      "font": "Helvetica",
+      "font_size": 10,
+      "min_font_size": 8,
+      "role_size": 8,
+      "align": "center"
+    }
+  ]
+}

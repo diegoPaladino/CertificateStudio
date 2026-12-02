@@ -106,7 +106,7 @@ External fonts and artwork must be supplied under appropriate licenses. Built-in
 
 ## Roadmap and limitations
 
-Planned: TXT/CSV recipient import, batch generation, richer template validation and advanced typography. These are not implemented. The current engine uses fixed A4 landscape pages, explicit line breaks, single-line signature labels and simple local font fitting. Adaptive layout offers conservative collision diagnostics; PDF/X, CMYK proofing, bleed and printer certification are not provided. The default template is a starting point; each artwork needs visual review and suitable safe margins.
+TXT/CSV roster import and photographic batch production are available through the modules described below. Advanced typography remains planned. The current engine uses fixed A4 landscape pages, explicit line breaks, single-line signature labels and simple local font fitting. Adaptive layout offers conservative collision diagnostics; PDF/X, CMYK proofing, bleed and printer certification are not provided. The default template is a starting point; each artwork needs visual review and suitable safe margins.
 
 ## Smart adaptive layout
 
@@ -122,3 +122,44 @@ Focused checks: `.\.venv\Scripts\python.exe -m pytest -q tests/test_adaptive.py`
 
 
 
+
+## Deterministic photographic production
+
+Start the existing application:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run src/certificate_studio/ui.py
+```
+
+1. In **Alunos e equipe**, set class/year, import UTF-8 TXT (one student per line) or CSV (`name,role`), and explicitly select exactly one lead teacher. Roles are `student`, `lead`, `support`. Photos never create students. Correct duplicate names and confirm ambiguous or missing photo associations, then save the local roster.
+2. In **Fotografias e efeitos**, import multiple PNG/JPG/JPEG photos or discover existing originals in `imagens-dos-alunos/`. Select **Ornamental Premium** in the always-visible **Composi??o visual** sidebar selector, configure photo regions and gallery cells in mm, and adjust individual crop, scale, roundness, contours and shadow. Prepared transparent PNGs are supported. Original images are never overwritten. EXIF orientation is applied locally.
+3. Select any honoree with the always-visible **Homenageado** selector once the roster has students. Photo regions are selectable/draggable in the SVG editor. Only release sends movement to Python; explicit preview/export uses the existing ReportLab renderer and preserves vector text. Save layouts with the existing template controls. Geometry/effects persist separately from roster content.
+4. In **Produ??o**, generate selected students (one selection produces an individual certificate), pending students, or everyone. A valid existing PDF is reused. Changed content/layout requires explicit reviewed reissue; old revisions remain. Confirm printing separately after actual printing. The application never sends jobs to printers.
+
+The upper-left region contains the honoree; the upper-right faculty region contains only the lead teacher. The gallery includes every student, alphabetically, including the honoree, followed by all support teachers (also in stable alphabetical order). Support teachers use the same gallery frames as students and are never certificate recipients. Incomplete rows are centered. Positions stay identical within a class/layout; excessive counts, photo-region collisions and text/signature overlap reject export explicitly. Adjust the region instead of shrinking content indiscriminately. Gallery geometry counts students plus support teachers together. The initial gallery supports 24 total thumbnails; the faculty region is reserved exclusively for the lead teacher. Both are configurable and must be reviewed for the actual artwork.
+
+`private/roster.json`, `private/photo-settings.json`, `private/cache/`, and `private/production.sqlite3` contain private local data and are ignored. PDFs/previews/consolidated documents live in ignored `output/production/`. SQLite stores class/student IDs, hashes, template versions, revisions and print events. Each successful student commits independently; rerunning a partial batch reuses valid successes. Consolidation includes successful results once per student. Production JSON reports include revision history and private data; keep exports private. The faculty-placement composition version participates in photographic production fingerprints, so certificates created with the previous arrangement require reviewed, explicit reissue; Lean fingerprints are unchanged.
+
+Photo cache keys include source SHA-256, Pillow version, algorithm version and all processing parameters. Processed cutouts/thumbnails and shared gallery/faculty assets are reused. Existing dependency versions remain pinned in `requirements-lock.txt`; no packages or model weights are downloaded. Automatic background removal is unavailable in this increment because rembg/ONNX Runtime are absent. Requesting it rejects explicitly; use prepared transparent PNGs. Processing is entirely local, without generative face reconstruction.
+
+Synthetic demonstration (two PDFs consolidated, fourteen geometric student placeholders, no real school data):
+
+```powershell
+.\.venv\Scripts\python.exe examples/photo_demo.py
+.\.venv\Scripts\python.exe -m pytest -q tests/test_photographic.py tests/test_engine.py tests/test_editor.py tests/test_interactive.py
+```
+
+Artifacts: `output/photo-demo/demonstration.pdf` and `demonstration.png`. No actual roster is imported or approved automatically. The existing CLI remains for a single content JSON; the new batch workflow is available through the UI and independent `Production` Python service. Full regression remains an operator action.
+
+
+## Visual composition and layer management (006.2)
+
+The sidebar **Composi??o visual ? Ornamental Premium** switches immediately: no Apply button is required. Empty photo areas show labeled placeholders in the interactive editor. With a partial roster, available images and missing gallery slots remain visible; final export still requires a complete, confirmed roster and photographs. The existing **Alunos e equipe** module discovers `imagens-dos-alunos/`, associates unambiguous names, and supports manual corrections. Photos never create student records automatically. Lean and Premium drafts remain separate within each background during the session.
+
+**Ornamentos** imports multiple local PNGs with alpha channels into ignored `assets/decorative/`, addressed by SHA-256. Thumbnail buttons insert objects; the inspector provides proportional width, position in mm, rotation, opacity, duplicate, delete and lock. Rotation is fitted proportionally inside the object's rectangular region. Category/style filtering uses subfolder names when available; imported assets start in the root category. Original assets are preserved. No external API or image generation is involved.
+
+**Camadas** lists objects from back to front and provides front/back/one-step ordering for text, photo areas and decorations. Signature text and its role stay grouped. Background artwork is protected and always behind editable objects. The SVG editor and PDF renderer share the same order. JSON layouts preserve `decorative_layers` and `layer_order`; old layouts keep their original order automatically. Photo collision checks and explicit PDF preflight remain active.
+
+**Desfazer / Refazer** near the editor retain up to 50 operations per active background layout, including photo effects, object edits, insertion/deletion and order. A drag records only its release; selection alone does not add history. Snapshots contain diagram properties and effect settings, without photograph bytes or recipient text. New edits invalidate redo. History is session-local. With the visual editor focused: Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+S and Delete are supported (Command also works as the modifier). Delete affects only unlocked decorations. Text fields retain native keyboard editing. Saving requires an associated background; the toolbar disables save without one.
+
+Synthetic demonstration: `.\.venv\Scripts\python.exe examples/composition_demo.py` produces ignored `output/composition-demo/demonstration.pdf` and `.png`, with student/support/lead silhouettes and an ornament. Focused checks: `.\.venv\Scripts\python.exe -m pytest -q tests/test_composition.py tests/test_photographic.py`. Streamlit AppTest validates sidebar actions and callbacks; browser drag and keyboard behavior still require a real-browser smoke test in an environment with browser automation available.

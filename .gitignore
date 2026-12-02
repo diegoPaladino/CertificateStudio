@@ -21,3 +21,13 @@ dist/
 /prompt-CertificateStudio.txt
 .coverage
 htmlcov/
+
+/imagens-dos-alunos/
+/lista_alunos.txt
+/Amostras-para-professora/
+/modelo-enviado-pela-professora/
+/DEV_CHANGES.txt
+/private/
+/assets/decorative/
+*.sqlite3
+*.sqlite3-*

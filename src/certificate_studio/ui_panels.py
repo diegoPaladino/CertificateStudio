@@ -66,10 +66,11 @@ def element_panel(config, data, state, module):
     if not keys:
         st.info('Nenhum elemento disponível neste módulo.')
         return
-    selection = state.selected if state.selected in keys else keys[0]
-    chosen = st.selectbox('Elemento textual', keys, index=keys.index(selection),
-                          format_func=lambda k: LABELS.get(k, k), key=f'element_{state.revision}_{module}')
-    state.selected = chosen
+    if state.selected not in keys:
+        state.selected = keys[0]
+    st.selectbox('Elemento textual', keys, index=None,
+                 format_func=lambda k: LABELS.get(k, k), key='selected')
+    chosen = state.selected
     _, index, role = next(o for o in options if o[0] == chosen)
     field = config['fields'][index]
     style = field['role_style'] if role else field
