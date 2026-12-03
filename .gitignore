@@ -15,6 +15,7 @@ dist/
 /logs/
 /.dev_bridge/
 /DEV_REPORT.md
+/DEV_FEEDBACK.md
 /docs/local-*/
 /backgrounds/
 /templates/layouts/
@@ -31,3 +32,17 @@ htmlcov/
 /assets/decorative/
 *.sqlite3
 *.sqlite3-*
+
+# Local real rosters (synthetic fixtures belong under tests/examples)
+/cadastro*
+/cadastros/
+/*alunos*.csv
+/*alunos*.txt
+/*turma*.csv
+/*turma*.txt
+*.db
+*.db-*
+/*.csv
+/*.xlsx
+/*.ods
+/roster*
