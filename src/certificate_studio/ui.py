@@ -11,7 +11,7 @@ from certificate_studio.core.adaptive import analyze, occupancy_preview
 from certificate_studio.editor import ROOT, editable_layout, generate_preview
 from certificate_studio.layout_diagnostics import DiagnosticLogger, Issue, LABELS, collect_issues, summary
 from certificate_studio.models import Template
-from certificate_studio.persistence import LayoutSession, layout_digest
+from certificate_studio.persistence import LayoutSession, WorkspaceStore, layout_digest
 from certificate_studio.ui_panels import (
     MODULES, adaptation_panel, background_panel, diagnostic_panel, element_panel,
     show_diagnostic_details, templates_panel,
@@ -23,7 +23,9 @@ def history_action(action):
     state = st.session_state
     try:
         if action == 'save':
-            state.workspace.save_current()
+            if state.workspace.active != 'none':
+                state.workspace.save_current()
+            state.project_store.save(state)
         else:
             state.layout, state.photo_adjustments = state.history.restore(
                 state.workspace.active, -1 if action == 'undo' else 1)
@@ -82,11 +84,17 @@ def main():
         state.background, state.background_name = None, 'Sem background'
         state.show_map, state.editor_error = False, ''
         state.logger = DiagnosticLogger(ROOT)
+        state.project_store = WorkspaceStore(ROOT)
+        state.project_store.restore(state)
     # Keep the selection when a module hides its selectbox (widget cleanup).
     state.selected = state.selected
     if state.get('honoree'):
         state.honoree = state.honoree
-    photo_panels.initialize(ROOT, state)
+    try:
+        photo_panels.initialize(ROOT, state)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        st.error(f'Dados privados não carregados; arquivos preservados: {exc}')
+        return
     if 'history' not in state:
         state.history = History()
     state.history.record(state.workspace.active, state.layout, state.photo_adjustments)
@@ -146,6 +154,10 @@ def main():
         state.layout, state.data = config, data
         state.workspace.layout = config
         state.history.record(state.workspace.active, config, state.photo_adjustments)
+        try:
+            state.project_store.save(state)
+        except (OSError, ValueError, TypeError) as exc:
+            st.warning(f'Projeto não salvo: {exc}')
         st.caption(f'Background: {state.background_name}')
         st.caption(state.workspace.origins[state.workspace.active])
         dirty_count = sum(state.workspace.saved.get(k) != layout_digest(v)
@@ -165,8 +177,8 @@ def main():
                 on_click=history_action, args=('undo',))
     redo.button('Refazer', disabled=not state.history.available(state.workspace.active,1),
                 on_click=history_action, args=('redo',))
-    save.button('Salvar diagramação', key='editor_save_layout',
-                disabled=state.workspace.active == 'none', on_click=history_action, args=('save',))
+    save.button('Salvar projeto', key='editor_save_layout',
+                on_click=history_action, args=('save',))
     try:
         issues = collect_issues(config, data, state.background)
         if state.workspace.notice:
@@ -203,6 +215,7 @@ def main():
                     if student is None:
                         raise ValueError('Selecione o homenageado e confirme o cadastro e as fotografias.')
                     export_data['_photos'] = photo_panels.photo_data(ROOT, state.roster, student, config, state.photo_adjustments)
+                    export_data['_photo_labels'] = photo_panels.photo_caption_data(state.roster,config)
                 state.preview = generate_preview(config, export_data, state.background)
                 state.preview_signature = signature
             except Exception as exc:

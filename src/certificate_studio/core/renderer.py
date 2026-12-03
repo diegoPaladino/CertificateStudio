@@ -91,7 +91,10 @@ def render(template: Template, data: dict, output: Path, background: Path | None
             if not path:
                 raise ValueError('Missing photograph region: '+layer['key'])
             with Image.open(path) as raw:
-                photo_assets.append((layer, raw.convert('RGBA')))
+                raw.verify()
+            photo_assets.append((layer, Path(path)))
+            for label in data.get('_photo_labels',{}).get(layer['key'],[]):
+                prepared.append((dict(label,type='text',key=layer['key']),[label['text']],label['font_size'],label['leading']))
     from ..composition import decorative_image, layer_keys
     decorative_assets = [(item, decorative_image(template.directory.parent, item))
                          for item in c.get('decorative_layers', [])]
@@ -126,7 +129,7 @@ def render(template: Template, data: dict, output: Path, background: Path | None
         for _, kind, payload in sorted(operations, key=lambda op:order.index(op[0])):
             if kind == 'image':
                 layer, image = payload
-                canvas.drawImage(ImageReader(image), mm_to_pt(layer['x_mm']),
+                canvas.drawImage(ImageReader(str(image) if isinstance(image,Path) else image), mm_to_pt(layer['x_mm']),
                                  ph-mm_to_pt(layer['y_mm']+layer['height_mm']),
                                  mm_to_pt(layer['width_mm']), mm_to_pt(layer['height_mm']),
                                  mask='auto', preserveAspectRatio=True, anchor='c')

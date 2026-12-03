@@ -71,6 +71,46 @@ class Roster:
         self.people.append(person)
         return person
 
+    def import_entries(self, entries):
+        """Validate the whole merge first; repeated imports preserve IDs and photos."""
+        entries = validate_entries(entries)
+        existing = {}
+        for person in self.people:
+            key = normalize(person.name)
+            if key in existing:
+                raise ValueError('Correct duplicate roster records before importing')
+            existing[key] = person
+        for name, role in entries:
+            if normalize(name) in existing and existing[normalize(name)].role != role:
+                raise ValueError('Role conflicts with existing record; confirm a correction separately')
+        added = 0
+        for name, role in entries:
+            if normalize(name) not in existing:
+                existing[normalize(name)] = self.add(name, role)
+                added += 1
+        return added
+
+    def correct(self, identifier, name=None, role=None, *, confirmed=False, protected=()):
+        person = self._editable(identifier, confirmed, protected)
+        name, role = validate_entries([(name if name is not None else person.name,
+                                       role if role is not None else person.role)])[0]
+        if any(p.id != identifier and normalize(p.name) == normalize(name) for p in self.people):
+            raise ValueError('Duplicate roster name')
+        person.name, person.role = name, role
+
+    def remove(self, identifier, *, confirmed=False, protected=()):
+        self.people.remove(self._editable(identifier, confirmed, protected))
+
+    def _editable(self, identifier, confirmed, protected):
+        if not confirmed:
+            raise ValueError('Explicit confirmation required')
+        if identifier in protected:
+            raise ValueError('Record is referenced by issued certificates')
+        person = next((p for p in self.people if p.id == identifier), None)
+        if person is None:
+            raise ValueError('Unknown roster record')
+        return person
+
     @property
     def students(self):
         return sorted((p for p in self.people if p.role == 'student'), key=lambda p: normalize(p.name))
@@ -106,16 +146,52 @@ class Roster:
 
 def import_names(payload, extension):
     text = payload.decode('utf-8-sig')
+    if extension.lower() not in {'.csv', '.txt'}:
+        raise ValueError('Use a TXT or CSV roster')
     if extension.lower() == '.csv':
         try:
             dialect = csv.Sniffer().sniff(text, delimiters=',;\t')
         except csv.Error:
             dialect = csv.excel
-        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
-        if not reader.fieldnames or 'name' not in reader.fieldnames:
+        reader = csv.reader(io.StringIO(text), dialect=dialect, skipinitialspace=True, strict=True)
+        headers = [value.strip().lower() for value in next(reader, [])]
+        if 'name' not in headers or len(set(headers)) != len(headers) or set(headers)-{'name','role'}:
             raise ValueError('CSV requires name and optional role columns')
-        return [(r['name'].strip(), r.get('role') or 'student') for r in reader if r['name'].strip()]
-    return [(line.strip(), 'student') for line in text.splitlines() if line.strip()]
+        rows = []
+        for row in reader:
+            if not row or not any(value.strip() for value in row):
+                continue
+            if len(row) != len(headers):
+                raise ValueError('CSV row does not match its header')
+            values = dict(zip(headers, row))
+            rows.append((values['name'], values.get('role', 'student')))
+    else:
+        rows = []
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            row = next(csv.reader([line], skipinitialspace=True, strict=True))
+            if len(row) not in (1,2):
+                raise ValueError('TXT requires a name and optional student/lead/support role')
+            rows.append((row[0], row[1] if len(row)==2 else 'student'))
+    return validate_entries(rows)
+
+
+def validate_entries(entries):
+    result, seen = [], {}
+    for name, role in entries:
+        name, role = name.strip(), role.strip()
+        if not name or any(ord(c)<32 for c in name) or role not in {'student','lead','support'}:
+            raise ValueError('Invalid roster name or role; use student, lead or support')
+        key = normalize(name)
+        if key in seen and seen[key] != role:
+            raise ValueError('Conflicting roles in imported roster')
+        if key not in seen:
+            seen[key] = role
+            result.append((name,role))
+    if not result:
+        raise ValueError('Roster file is empty')
+    return result
 
 
 def associate(roster, paths):
@@ -132,12 +208,29 @@ def associate(roster, paths):
         matches = index.get(normalize(person.name), [])
         if counts[normalize(person.name)] > 1:
             issues[person.id] = 'duplicate'
+        elif person.photo in paths:
+            continue
         elif len(matches) == 1:
             if person.photo is None:
                 person.photo = matches[0]
         else:
             issues[person.id] = 'ambiguous' if matches else 'missing'
     return issues
+
+
+def association_summary(roster, paths):
+    """Read-only counts; manual confirmations take precedence over filename ambiguity."""
+    from copy import deepcopy
+    issues = associate(deepcopy(roster), paths)
+    associated = sum(p.photo in paths for p in roster.people)
+    names = [normalize(p.name) for p in roster.people]
+    photos = [p.photo for p in roster.people if p.photo]
+    return dict(detected=len(paths), associated=associated,
+                missing=sum(p.photo not in paths for p in roster.people),
+                ambiguous=sum(v=='ambiguous' for v in issues.values()),
+                duplicates=len(names)-len(set(names))+len(photos)-len(set(photos)),
+                students=len(roster.students), lead=sum(p.role=='lead' for p in roster.people),
+                support=sum(p.role=='support' for p in roster.people))
 
 
 def file_hash(path):

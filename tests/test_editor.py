@@ -63,12 +63,14 @@ def test_invalid_uploads_and_role_validation(editor_state):
         generate_preview(editor_state[0] | {'fields': editor_state[0]['fields'][:7]}, data, b'invalid image')
 
 
-def test_ui_edit_preview_staleness_and_no_automatic_render():
+def test_ui_edit_preview_staleness_and_no_automatic_render(isolated_ui_workspace):
     app = AppTest.from_file(str(ROOT / 'src/certificate_studio/ui.py'), default_timeout=30)
     from certificate_studio.editor import generate_preview as real_generate
     with patch('certificate_studio.editor.generate_preview', wraps=real_generate) as generate:
         app.run()
         assert not app.exception
+        assert app.session_state['workspace'].store.root == isolated_ui_workspace
+        assert app.session_state['project_store'].path == isolated_ui_workspace / 'private/workspace.json'
         assert generate.call_count == 0
         next(r for r in app.radio if r.label == 'Módulo').set_value('Tipografia').run()
         next(s for s in app.selectbox if s.label == 'Elemento textual').select('recipient').run()

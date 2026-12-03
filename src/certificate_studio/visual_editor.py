@@ -82,6 +82,18 @@ def apply_event(config, data, event, expected_revision, directory):
         result = deepcopy(config)
         delete_asset(result, key)
         return result, config['fields'][0]['key']
+    if event.get('action') == 'resize':
+        result = deepcopy(config)
+        field, _, _ = locate(result, key)
+        if field.get('kind') not in {'portrait', 'faculty'} or field.get('locked'):
+            raise ValueError('Only main portraits can be resized')
+        geometry = event.get('box')
+        if not isinstance(geometry, list) or len(geometry) != 4 or any(
+                isinstance(v, bool) or not isinstance(v, (int,float)) or not isfinite(v) for v in geometry):
+            raise ValueError('Invalid resize geometry')
+        field.update(zip(('x_mm','y_mm','width_mm','height_mm'), geometry))
+        Template.from_config(result, directory)
+        return result, key
     dx, dy = event.get('dx', 0), event.get('dy', 0)
     return move_element(config, data, key, dx, dy, directory) if dx or dy else deepcopy(config), key
 
@@ -152,8 +164,20 @@ def build_scene(config, data, background, identity, selected, directory):
         box = [layer[k] for k in ('x_mm','y_mm','width_mm','height_mm')]
         path = data.get('_photos', {}).get(layer['key'])
         uri = 'data:image/png;base64,'+b64encode(Path(path).read_bytes()).decode('ascii') if path else ''
+        slots = []
+        if not uri:
+            from .ornamental import grid
+            count = data.get('_photo_counts',{}).get(layer['kind'],1)
+            try:
+                slots = [[box[0]+x,box[1]+y,w,h] for x,y,w,h in grid(layer,max(1,count))]
+            except ValueError:
+                pass  # Keep the failed region visible; other photo regions remain usable.
         photos.append({'key':layer['key'], 'box':box, 'hits':[{'key':layer['key'],'box':box}], 'lines':[], 'image':uri,
+                       'resizable': layer['kind'] in {'portrait','faculty'},
+                       'slots':slots,
                        'placeholder': {'portrait':'Homenageado', 'faculty':'Professora titular', 'gallery':'Galeria coletiva'}[layer['kind']] if not uri else ''})
+        for label in data.get('_photo_labels',{}).get(layer['key'],[]):
+            photos[-1]['lines'] += text_lines(label,label['text'],layer['key'])
     decorations = []
     for item in config.get('decorative_layers', []):
         image = decorative_image(directory.parent, item)

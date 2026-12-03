@@ -9,7 +9,7 @@ import uuid
 import pymupdf
 from .core.renderer import render
 from .models import Template
-from .ornamental import COMPOSITION_VERSION, photo_data
+from .ornamental import COMPOSITION_VERSION, photo_data, photo_caption_data
 from .photos import ALGORITHM
 from .roster import file_hash, local_photo
 
@@ -48,6 +48,12 @@ class Production:
         return self.db.execute('SELECT * FROM certificates WHERE student_id=? AND class_id=? AND kind=? ORDER BY revision DESC LIMIT 1',
                                (student.id, roster.id, kind)).fetchone()
 
+    def protected_ids(self, roster):
+        rows = self.db.execute('SELECT student_id,kind FROM certificates WHERE class_id=?',(roster.id,)).fetchall()
+        if any(row['kind']!='lean' for row in rows):
+            return {p.id for p in roster.people}
+        return {row['student_id'] for row in rows}
+
     def fingerprint(self, roster, student, template, data, background, adjustments):
         config = template.config
         sources = {}
@@ -55,7 +61,7 @@ class Production:
             for person in roster.people:
                 sources[person.id] = [person.name, person.role, file_hash(local_photo(self.root, person.photo))]
         fonts = {name: file_hash(template.directory/path) for name,path in config.get('fonts', {}).items()}
-        content = {k:v for k,v in data.items() if k not in {'recipient','_photos'}}
+        content = {k:v for k,v in data.items() if k != 'recipient' and not k.startswith('_')}
         value = [config, content, roster.id, roster.name, roster.year, student.id, student.name,
                  sources, fonts, file_hash(background) if background else None, adjustments, ALGORITHM]
         if config.get('photo_layers'):
@@ -94,6 +100,7 @@ class Production:
             content['recipient'] = student.name
             if template.config.get('photo_layers'):
                 content['_photos'] = photo_data(self.root, roster, student, template.config, adjustments)
+                content['_photo_labels'] = photo_caption_data(roster,template.config)
             render(template, content, output, background)
             if not pdf_valid(output):
                 raise ValueError('PDF integrity validation failed')
@@ -129,20 +136,24 @@ class Production:
             seen.add(student.id)
             try:
                 if pending_only:
-                    state, row = self.state(roster, student, template, data, background, adjustments)
-                    if state in {'generated','printed'}:
-                        result.append({'student_id':student.id, 'record':dict(row), 'reused':True})
+                    row = self.latest(roster, student, template.config.get('composition','lean'))
+                    if row is not None:
+                        # Keep legacy record/reused metadata for callers; ignored rows never consolidate.
+                        result.append({'student_id':student.id, 'record':dict(row), 'reused':True,
+                                       'outcome':'ignored', 'ignored':True, 'reason':'previously-issued'})
                         continue
                 row, reused = self.generate(roster, student, template, data, background, adjustments, reissue)
-                result.append({'student_id':student.id, 'record':row, 'reused':reused})
+                result.append({'student_id':student.id, 'record':row, 'reused':reused,
+                               'outcome':'reused' if reused else 'generated'})
             except Exception as exc:
                 # Do not put recipient text or exception values into diagnostic logs.
-                result.append({'student_id':student.id, 'error': type(exc).__name__,
+                result.append({'student_id':student.id, 'error': type(exc).__name__, 'outcome':'failed',
                                'message': 'Falha na produção. Confira fotos, textos, espaço e necessidade de reemissão.'})
         return result
 
     def consolidate(self, results, output):
-        records = {item['student_id']:item['record'] for item in results if 'record' in item}
+        records = {item['student_id']:item['record'] for item in results
+                   if 'record' in item and not item.get('ignored') and item.get('outcome') not in {'ignored','failed'}}
         if not records:
             raise ValueError('No successful certificates to consolidate')
         output = Path(output)
